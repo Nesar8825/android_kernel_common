@@ -20,7 +20,7 @@ jobs:
             libelf-dev libdw-dev libssl-dev zlib1g-dev pkg-config \
             dwarves cpio lz4 zip unzip git curl python3
 
-            - name: Checkout Kernel Common
+      - name: Checkout Kernel Common
         uses: actions/checkout@v4
         with:
           ref: bsp-rodin-c-oss
@@ -34,7 +34,6 @@ jobs:
           mkdir -p "$work"
           chmod +x build.sh
           ./build.sh
-
 
       - name: Verify HyperOS 4 Critical Configs
         working-directory: kernel_common
