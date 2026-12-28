@@ -30,7 +30,7 @@ subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/include \
 # <mtk_ccci_common.h>（该头在 include/mt-plat/ 下），CCCI 门翻 =y 后
 # sound/soc/mediatek/common/mtk-usip.o 首次进入构建图即触发缺头。
 MTK_PLATFORM ?= mt6899
-KMOD_REL_DIR ?= ../MTK_kernel_modules
+KMOD_REL_DIR ?= ../kernel_modules
 
 # ---- r24 batch 1 (MTK systimer) ----
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/clocksource/

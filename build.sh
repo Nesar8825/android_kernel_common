@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-KERNEL=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+KERNEL=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 PARENT=$(dirname "$KERNEL")
 PREBUILTS_DIR=${PREBUILTS_DIR:-$PARENT/prebuilts}
 DIST_DIR=${DIST_DIR:-$PARENT/rodin-618-dist}
@@ -109,18 +109,18 @@ step_tools() {
 }
 
 step_sources() {
-	local dm_dir="$KERNEL/MTK_kernel_device_modules"
-	local km_dir="$KERNEL/MTK_kernel_modules"
+	local dm_dir="$KERNEL/kernel_device_modules"
+	local km_dir="$KERNEL/kernel_modules"
 
 	if [ ! -d "$dm_dir/.git" ] && [ ! -f "$dm_dir/Kconfig" ]; then
-		log "Cloning device modules ($DEVMOD_BRANCH) -> MTK_kernel_device_modules"
+		log "Cloning device modules ($DEVMOD_BRANCH) -> kernel_device_modules"
 		git clone --depth=1 -b "$DEVMOD_BRANCH" "$DEVMOD_REPO" "$dm_dir"
 	else
 		echo "Using existing $dm_dir"
 	fi
 
 	if [ ! -d "$km_dir/.git" ] && [ ! -f "$km_dir/Kbuild" ] && [ ! -d "$km_dir/gpu" ]; then
-		log "Cloning tech modules ($KMOD_BRANCH) -> MTK_kernel_modules"
+		log "Cloning tech modules ($KMOD_BRANCH) -> kernel_modules"
 		git clone --depth=1 -b "$KMOD_BRANCH" "$KMOD_REPO" "$km_dir"
 	else
 		echo "Using existing $km_dir"
@@ -154,8 +154,8 @@ need_ready() {
 	[ -x "$CLANG_DIR/bin/clang" ] || die "clang missing at $CLANG_DIR (run: ./build.sh tools)"
 	[ -x "$RUST_DIR/bin/rustc" ] || die "rustc missing at $RUST_DIR (run: ./build.sh tools)"
 	[ -x "$RUST_DIR/bin/bindgen" ] || die "bindgen missing at $RUST_DIR/bin/bindgen (run: ./build.sh tools)"
-	[ -d "$KERNEL/MTK_kernel_device_modules" ] || die "MTK_kernel_device_modules missing (run: ./build.sh sources)"
-	[ -d "$KERNEL/MTK_kernel_modules" ] || die "MTK_kernel_modules missing (run: ./build.sh sources)"
+	[ -d "$KERNEL/kernel_device_modules" ] || die "kernel_device_modules missing (run: ./build.sh sources)"
+	[ -d "$KERNEL/kernel_modules" ] || die "kernel_modules missing (run: ./build.sh sources)"
 }
 
 step_kernel() {

@@ -6,7 +6,7 @@
 [![Modules](https://img.shields.io/badge/modules-Loadable%20.ko-purple)](#architecture-overview-for-developers)
 [![License](https://img.shields.io/badge/license-GPL--2.0-lightgrey)](LICENSES)
 
-This repository (`main`) brings full **Linux 6.18 LTS** (AOSP `android17-6.18-lts`) kernel support to Xiaomi **rodin** devices (Redmi Turbo 4 / POCO X7 Pro, MediaTek MT6899 / Dimensity 8400-Ultra), forward-ported from Xiaomi's official 6.6 OSS baseline [`bsp-rodin-v-oss`](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/tree/bsp-rodin-v-oss).
+This repository (`bsp-rodin-c-oss`) brings full **Linux 6.18 LTS** (AOSP `android17-6.18-lts`) kernel support to Xiaomi **rodin** devices (Redmi Turbo 4 / POCO X7 Pro, MediaTek MT6899 / Dimensity 8400-Ultra), forward-ported from Xiaomi's official 6.6 OSS baseline [`bsp-rodin-v-oss`](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/tree/bsp-rodin-v-oss).
 
 This kernel compiles the MT6899 and Xiaomi vendor driver stack as **loadable `.ko` modules (`=m`)**, keeping `Image.lz4` (~27 MiB) and `vmlinux` (~52.6 MiB) compact for HyperOS and AOSP.
 
@@ -30,7 +30,7 @@ This kernel compiles the MT6899 and Xiaomi vendor driver stack as **loadable `.k
 | Redmi Turbo 4 | `rodin` | AOSP / HyperOS (Android 16 / 17) | Beta |
 | POCO X7 Pro | `rodin` | AOSP / HyperOS (Android 16 / 17) | Beta |
 
-> **Note:** Both Redmi Turbo 4 and POCO X7 Pro share the same `rodin` kernel source. This 6.18 line is actively tested — bug reports with `dmesg` / `logcat` / pstore logs are welcome in [Issues](https://github.com/Artecxyz/kernel_common/issues).
+> **Note:** Both Redmi Turbo 4 and POCO X7 Pro share the same `rodin` kernel source. This 6.18 line is actively tested — bug reports with `dmesg` / `logcat` / pstore logs are welcome in [Issues](https://github.com/Artecxyz/android_kernel_common/issues).
 
 ---
 
@@ -80,9 +80,9 @@ Because Linux 6.18 internal ABIs differ significantly from stock 6.6, running 6.
 
 | Repository | Branch | Mount Path | Role |
 |---|---|---|---|
-| **[`kernel_common`](https://github.com/Artecxyz/kernel_common/tree/main)** (this repo) | `main` | tree root | AOSP `android17-6.18-lts` baseline + rodin patches + Baseband-Guard + module load gate + `rodin-ext/` wiring + `GNUmakefile` |
-| **[`android_kernel_device_modules`](https://github.com/Artecxyz/android_kernel_device_modules/tree/bsp-rodin-c-oss)** | `bsp-rodin-c-oss` | `MTK_kernel_device_modules/` | MT6899 device modules forward-ported to 6.18 (SoC, display/DRM, touch, charging, audio, power, Xiaomi drivers) |
-| **[`android_vendor_mediatek_kernel_modules`](https://github.com/Artecxyz/android_vendor_mediatek_kernel_modules/tree/bsp-rodin-c-oss)** | `bsp-rodin-c-oss` | `MTK_kernel_modules/` | MediaTek technology modules forward-ported to 6.18 (Mali-G720 GPU, connectivity, WLAN, BT, mtkcam, MET, sched_cus) |
+| **[`android_kernel_common`](https://github.com/Artecxyz/android_kernel_common/tree/bsp-rodin-c-oss)** (this repo) | `bsp-rodin-c-oss` | tree root | AOSP `android17-6.18-lts` baseline + rodin patches + Baseband-Guard + module load gate + `rodin-ext/` wiring + `GNUmakefile` |
+| **[`android_kernel_device_modules`](https://github.com/Artecxyz/android_kernel_device_modules/tree/bsp-rodin-c-oss)** | `bsp-rodin-c-oss` | `kernel_device_modules/` | MT6899 device modules forward-ported to 6.18 (SoC, display/DRM, touch, charging, audio, power, Xiaomi drivers) |
+| **[`android_vendor_mediatek_kernel_modules`](https://github.com/Artecxyz/android_vendor_mediatek_kernel_modules/tree/bsp-rodin-c-oss)** | `bsp-rodin-c-oss` | `kernel_modules/` | MediaTek technology modules forward-ported to 6.18 (Mali-G720 GPU, connectivity, WLAN, BT, mtkcam, MET, sched_cus) |
 | **[`android_device_xiaomi_rodin-kernel`](https://github.com/Artecxyz/android_device_xiaomi_rodin-kernel/tree/main)** | `main` | `device/xiaomi/rodin-kernel/` (ROM tree) | Prebuilt Linux 6.18 kernel (`Image.lz4`, `dtb`, `dtbo.img`, UAPI headers, stripped `.ko` modules & `modules.load.*`) for AOSP ROM builds |
 
 ### Key Tree Paths
@@ -102,7 +102,7 @@ Because Linux 6.18 internal ABIs differ significantly from stock 6.6, running 6.
 ### Quick Build (`build.sh`)
 
 ```bash
-git clone -b main https://github.com/Artecxyz/kernel_common.git kernel_common
+git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/android_kernel_common.git kernel_common
 cd kernel_common
 ./build.sh
 ```
@@ -127,10 +127,10 @@ cd kernel_common
 
 ```bash
 # 1) Clone the kernel tree and both vendor module repositories
-git clone -b main https://github.com/Artecxyz/kernel_common.git kernel_common
+git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/android_kernel_common.git kernel_common
 cd kernel_common
-git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/android_kernel_device_modules.git MTK_kernel_device_modules
-git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/android_vendor_mediatek_kernel_modules.git MTK_kernel_modules
+git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/android_kernel_device_modules.git kernel_device_modules
+git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/android_vendor_mediatek_kernel_modules.git kernel_modules
 
 # 2) Verify Rust / bindgen toolchain availability
 make rustavailable
