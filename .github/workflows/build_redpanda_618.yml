@@ -1,0 +1,55 @@
+name: Build RedPanda 6.18 Kernel (rodin)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Maximize Build Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install Host Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential flex bison bc kmod \
+            libelf-dev libdw-dev libssl-dev zlib1g-dev pkg-config \
+            dwarves cpio lz4 zip unzip git curl python3
+
+      - name: Checkout Kernel Common
+        uses: actions/checkout@v4
+        with:
+          ref: bsp-rodin-c-oss
+          path: kernel_common
+
+      - name: Run build.sh (Toolchains, Vendor Sources & Compile)
+        working-directory: kernel_common
+        run: |
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Verify HyperOS 4 Critical Configs
+        working-directory: kernel_common
+        run: |
+          grep -E "^CONFIG_RUST=y" .config
+          grep -E "^CONFIG_ASHMEM=y" .config
+          grep -E "^CONFIG_LTO_NONE=y" .config
+          ls -lh arch/arm64/boot/Image.lz4
+
+      - name: Package Output Artifacts
+        run: |
+          mkdir -p release_out
+          cp -r rodin-618-dist/* release_out/ || true
+          cp kernel_common/arch/arm64/boot/Image.lz4 release_out/
+          cp kernel_common/.config release_out/defconfig_used
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RedPanda-6.18-rodin-HyperOS4
+          path: release_out/
+          retention-days: 7
