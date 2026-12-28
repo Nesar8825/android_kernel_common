@@ -26,9 +26,12 @@ jobs:
           ref: bsp-rodin-c-oss
           path: kernel_common
 
-      - name: Run build.sh (Toolchains, Vendor Sources & Compile)
+            - name: Run build.sh (Toolchains, Vendor Sources & Compile)
         working-directory: kernel_common
+        env:
+          work: /home/runner/work/android_kernel_common/android_kernel_common/work
         run: |
+          mkdir -p "$work"
           chmod +x build.sh
           ./build.sh
 
