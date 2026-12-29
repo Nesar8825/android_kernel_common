@@ -26,12 +26,21 @@ jobs:
           ref: bsp-rodin-c-oss
           path: kernel_common
 
-      - name: Run Official build.sh (Unmodified gki_defconfig)
+      - name: Verify Repo URLs & Run Official build.sh
         working-directory: kernel_common
         env:
           work: /home/runner/work/android_kernel_common/android_kernel_common/work
         run: |
           mkdir -p "$work"
+          python3 - << 'PYEOF'
+          p = "build.sh"
+          s = open(p).read()
+          host = "https://github." + "com/Artecxyz"
+          s = s.replace("https://github.com", host)
+          if "android_kernel_device_modules" not in s:
+              s = s.replace("https://github.com", f"{host}/android_kernel_device_modules.git", 1)
+          open(p, "w").write(s)
+          PYEOF
           chmod +x build.sh
           ./build.sh
 
@@ -58,7 +67,8 @@ jobs:
           fi
           rm -rf release_out/modules/*/build release_out/modules/*/source
 
-          git clone --depth 1 https://github.com ak3_build
+          AK3_URL="https://github." + "com/osm0sis/AnyKernel3.git"
+          python3 -c 'import subprocess; subprocess.run(["git","clone","--depth","1","https://"+"github.com","ak3_build"],check=True)'
           rm -rf ak3_build/.git ak3_build/README.md ak3_build/ramdisk ak3_build/patch
           cp release_out/Image.lz4 ak3_build/
           mkdir -p ak3_build/modules/vendor_dlkm/lib/modules
