@@ -46,13 +46,18 @@ jobs:
       - name: Package Output Artifacts
         run: |
           mkdir -p release_out
-          cp -r rodin-618-dist/* release_out/ || true
           cp kernel_common/arch/arm64/boot/Image.lz4 release_out/
           cp kernel_common/.config release_out/defconfig_used
+          if [ -d "rodin-618-dist" ]; then
+            cp -r rodin-618-dist release_out/
+          elif [ -d "kernel_common/mod_stage" ]; then
+            cp -r kernel_common/mod_stage release_out/rodin-618-dist
+          fi
+          du -sh release_out/*
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RedPanda-6.18-rodin-HyperOS4
+          name: RedPanda-6.18-rodin-HyperOS4-lite
           path: release_out/
           retention-days: 7
