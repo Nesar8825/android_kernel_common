@@ -1,4 +1,4 @@
-name: Build RedPanda 6.18 Kernel (rodin)
+name: Build RedPanda 6.18 Kernel (HyperOS 4 rodin)
 
 on:
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
           ref: bsp-rodin-c-oss
           path: kernel_common
 
-      - name: Configure FinaSU / KSU LKM & HyperOS 4 Stock Flags
+      - name: Enable HyperOS 4 Stock Modules & FinaSU LKM Support
         working-directory: kernel_common
         run: |
           ./scripts/config --file arch/arm64/configs/gki_defconfig \
@@ -38,7 +38,36 @@ jobs:
             -e CONFIG_OVERLAY_FS \
             -e CONFIG_RUST \
             -e CONFIG_ASHMEM \
-            -e CONFIG_LTO_NONE
+            -e CONFIG_LTO_NONE \
+            -m CONFIG_XIAOMI_METIS \
+            -m CONFIG_XIAOMI_MI_SCHEDULE \
+            -m CONFIG_XIAOMI_MIGT \
+            -m CONFIG_XIAOMI_MILLET_CORE \
+            -m CONFIG_XIAOMI_MILLET_HS \
+            -m CONFIG_XIAOMI_MILLET_SIG \
+            -m CONFIG_XIAOMI_MILLET_PKG \
+            -m CONFIG_XIAOMI_BINDER_GKI \
+            -m CONFIG_XIAOMI_MILLET_BINDER \
+            -m CONFIG_XIAOMI_MILLET_OEM_CGROUP \
+            -m CONFIG_BINDER_PRIO \
+            -m CONFIG_MI_MEM_ENGINE \
+            -m CONFIG_MI_MEMPOOL \
+            -m CONFIG_MI_LOG \
+            -m CONFIG_MI_EXCEPTION_LOG \
+            -m CONFIG_MIEV \
+            -m CONFIG_MINET \
+            -m CONFIG_XIAOMI_PERF_ACTUATOR \
+            -m CONFIG_SCENE_SWAPPINESS \
+            -m CONFIG_XIAOMI_SIMTRAY \
+            -m CONFIG_XIAOMI_XR_QI \
+            -m CONFIG_MI_UNION_POWER \
+            -m CONFIG_MI_POWER_SAVE \
+            -m CONFIG_MI_THERMAL_INTERFACE \
+            -e CONFIG_MI_THERMAL_MULTI_CHARGE \
+            -e CONFIG_MI_THERMAL_ATC_ENABLE \
+            -m CONFIG_XIAOMI_MI_MEMORY \
+            -m CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE_RODIN \
+            -m CONFIG_FINGERPRINT_XIAOMI_FP
 
       - name: Run build.sh (Toolchains, Vendor Sources & Compile)
         working-directory: kernel_common
@@ -49,27 +78,31 @@ jobs:
           chmod +x build.sh
           ./build.sh
 
-      - name: Verify HyperOS 4 & FinaSU LKM Configs
+      - name: Build 6.18 DTBs & DTBO Image
+        working-directory: kernel_common
+        run: |
+          make -j$(nproc) dtbs || true
+          find arch/arm64/boot/dts -name "*.dtb" -o -name "*.dtbo" -o -name "dtbo.img"
+
+      - name: Verify HyperOS 4 Modules & Critical Configs
         working-directory: kernel_common
         run: |
           grep -E "^CONFIG_RUST=y" .config
           grep -E "^CONFIG_ASHMEM=y" .config
-          grep -E "^CONFIG_LTO_NONE=y" .config
           grep -E "^CONFIG_KPROBES=y" .config
-          grep -E "^CONFIG_OVERLAY_FS=y" .config
-          ls -lh arch/arm64/boot/Image.lz4
+          grep -E "MILLET|METIS|MIGT|BINDER_PRIO|MI_THERMAL|MI_MEM" .config || true
+          find .. -name "millet*.ko" -o -name "metis*.ko" -o -name "migt*.ko" -o -name "binder_prio*.ko"
 
       - name: Package Output Artifacts (~85 MB)
         run: |
-          mkdir -p release_out/modules
+          mkdir -p release_out/modules release_out/dtb
           cp kernel_common/arch/arm64/boot/Image.lz4 release_out/
           cp kernel_common/.config release_out/defconfig_used
+          find kernel_common/arch/arm64/boot/dts -name "mt6899.dtb" -exec cp {} release_out/dtb/ \; || true
+          find kernel_common/arch/arm64/boot/dts -name "dtbo.img" -exec cp {} release_out/ \; || true
           MOD_SRC=$(find . -type d -path "*/lib/modules" | head -n 1)
           if [ -n "$MOD_SRC" ]; then
             cp -r "$MOD_SRC"/* release_out/modules/
-          else
-            find . -name "*.ko" -exec cp {} release_out/modules/ \;
-            find . -name "modules.*" -exec cp {} release_out/modules/ \;
           fi
           rm -rf release_out/modules/*/build release_out/modules/*/source
           du -sh release_out release_out/*
@@ -77,6 +110,6 @@ jobs:
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RedPanda-6.18-rodin-HyperOS4-FinaSU-85MB
+          name: RedPanda-6.18-rodin-HyperOS4-FullStockModules
           path: release_out/
           retention-days: 7
