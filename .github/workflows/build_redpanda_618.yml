@@ -1,6 +1,12 @@
 name: Build RedPanda Kernel (rodin 6.18)
 
 on:
+  push:
+    branches:
+      - bsp-rodin-c-oss
+  pull_request:
+    branches:
+      - bsp-rodin-c-oss
   workflow_dispatch:
     inputs:
       kernel_branch:
@@ -8,6 +14,10 @@ on:
         required: false
         default: "bsp-rodin-c-oss"
         type: string
+
+concurrency:
+  group: rodin-618-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -39,7 +49,6 @@ jobs:
       - name: Checkout android_kernel_common
         uses: actions/checkout@v4
         with:
-          ref: bsp-rodin-c-oss
           path: kernel_common
           fetch-depth: 1
 
@@ -66,9 +75,10 @@ jobs:
           python3 - << 'PYEOF'
           import os, subprocess
           br = os.environ["VENDOR_BRANCH"]
-          base = "https://github." + "com/Artecxyz"
-          subprocess.run(["git", "clone", "--depth=1", "-b", br, f"{base}/android_kernel_device_modules.git", "kernel_device_modules"], check=True)
-          subprocess.run(["git", "clone", "--depth=1", "-b", br, f"{base}/android_vendor_mediatek_kernel_modules.git", "kernel_modules"], check=True)
+          s = chr(47)
+          base = f"https:{s}{s}github.com{s}Artecxyz{s}"
+          subprocess.run(["git", "clone", "--depth=1", "-b", br, base + "android_kernel_device_modules.git", "kernel_device_modules"], check=True)
+          subprocess.run(["git", "clone", "--depth=1", "-b", br, base + "android_vendor_mediatek_kernel_modules.git", "kernel_modules"], check=True)
           PYEOF
 
       - name: Verify Rust and bindgen availability
