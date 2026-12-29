@@ -26,6 +26,20 @@ jobs:
           ref: bsp-rodin-c-oss
           path: kernel_common
 
+      - name: Configure FinaSU / KSU LKM & HyperOS 4 Stock Flags
+        working-directory: kernel_common
+        run: |
+          ./scripts/config --file arch/arm64/configs/gki_defconfig \
+            -e CONFIG_KPROBES \
+            -e CONFIG_HAVE_KPROBES \
+            -e CONFIG_KPROBE_EVENTS \
+            -e CONFIG_MODULES \
+            -e CONFIG_MODULE_UNLOAD \
+            -e CONFIG_OVERLAY_FS \
+            -e CONFIG_RUST \
+            -e CONFIG_ASHMEM \
+            -e CONFIG_LTO_NONE
+
       - name: Run build.sh (Toolchains, Vendor Sources & Compile)
         working-directory: kernel_common
         env:
@@ -35,29 +49,34 @@ jobs:
           chmod +x build.sh
           ./build.sh
 
-      - name: Verify HyperOS 4 Critical Configs
+      - name: Verify HyperOS 4 & FinaSU LKM Configs
         working-directory: kernel_common
         run: |
           grep -E "^CONFIG_RUST=y" .config
           grep -E "^CONFIG_ASHMEM=y" .config
           grep -E "^CONFIG_LTO_NONE=y" .config
+          grep -E "^CONFIG_KPROBES=y" .config
+          grep -E "^CONFIG_OVERLAY_FS=y" .config
           ls -lh arch/arm64/boot/Image.lz4
 
-      - name: Package Output Artifacts
+      - name: Package Output Artifacts (~85 MB)
         run: |
-          mkdir -p release_out
+          mkdir -p release_out/modules
           cp kernel_common/arch/arm64/boot/Image.lz4 release_out/
           cp kernel_common/.config release_out/defconfig_used
-          if [ -d "rodin-618-dist" ]; then
-            cp -r rodin-618-dist release_out/
-          elif [ -d "kernel_common/mod_stage" ]; then
-            cp -r kernel_common/mod_stage release_out/rodin-618-dist
+          MOD_SRC=$(find . -type d -path "*/lib/modules" | head -n 1)
+          if [ -n "$MOD_SRC" ]; then
+            cp -r "$MOD_SRC"/* release_out/modules/
+          else
+            find . -name "*.ko" -exec cp {} release_out/modules/ \;
+            find . -name "modules.*" -exec cp {} release_out/modules/ \;
           fi
-          du -sh release_out/*
+          rm -rf release_out/modules/*/build release_out/modules/*/source
+          du -sh release_out release_out/*
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RedPanda-6.18-rodin-HyperOS4-lite
+          name: RedPanda-6.18-rodin-HyperOS4-FinaSU-85MB
           path: release_out/
           retention-days: 7
