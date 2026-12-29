@@ -1,12 +1,6 @@
 name: Build RedPanda Kernel (rodin 6.18)
 
 on:
-  push:
-    branches:
-      - bsp-rodin-c-oss
-  pull_request:
-    branches:
-      - bsp-rodin-c-oss
   workflow_dispatch:
     inputs:
       kernel_branch:
@@ -14,10 +8,6 @@ on:
         required: false
         default: "bsp-rodin-c-oss"
         type: string
-
-concurrency:
-  group: rodin-618-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -49,6 +39,7 @@ jobs:
       - name: Checkout android_kernel_common
         uses: actions/checkout@v4
         with:
+          ref: bsp-rodin-c-oss
           path: kernel_common
           fetch-depth: 1
 
