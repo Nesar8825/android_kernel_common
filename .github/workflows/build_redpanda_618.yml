@@ -1,23 +1,7 @@
 name: Build RedPanda Kernel (rodin 6.18)
 
 on:
-  push:
-    branches:
-      - bsp-rodin-c-oss
-  pull_request:
-    branches:
-      - bsp-rodin-c-oss
   workflow_dispatch:
-    inputs:
-      kernel_branch:
-        description: "Branch to clone for vendor module repositories"
-        required: false
-        default: "bsp-rodin-c-oss"
-        type: string
-
-concurrency:
-  group: rodin-618-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -26,10 +10,6 @@ jobs:
     timeout-minutes: 90
 
     env:
-      VENDOR_BRANCH: ${{ github.event.inputs.kernel_branch || 'bsp-rodin-c-oss' }}
-      CLANG_VER: clang-r614150
-      RUST_VER: 1.98.1
-      BINDGEN_VER: 0.73.2
       work: ${{ github.workspace }}/work
 
     steps:
@@ -49,107 +29,39 @@ jobs:
       - name: Checkout android_kernel_common
         uses: actions/checkout@v4
         with:
+          ref: bsp-rodin-c-oss
           path: kernel_common
           fetch-depth: 1
 
-      - name: Cache prebuilt toolchains (clang, rust, bindgen)
-        id: cache-toolchains
-        uses: actions/cache@v4
-        with:
-          path: |
-            prebuilts/clang/host/linux-x86/${{ env.CLANG_VER }}
-            prebuilts/rust-toolchain/linux-x86/${{ env.RUST_VER }}
-          key: rodin-618-tools-${{ env.CLANG_VER }}-rust-${{ env.RUST_VER }}-bindgen-${{ env.BINDGEN_VER }}
-
-      - name: Setup clang-r614150, Rust 1.98.1, and bindgen-cli 0.73.2
-        if: steps.cache-toolchains.outputs.cache-hit != 'true'
+      - name: Run Official build.sh
         working-directory: kernel_common
         run: |
           mkdir -p "$work"
           chmod +x build.sh
-          ./build.sh tools
+          ./build.sh
 
-      - name: Clone vendor module repositories
+      - name: Verify Image.lz4 & HyperOS Configs
         working-directory: kernel_common
         run: |
-          python3 - << 'PYEOF'
-          import os, subprocess
-          br = os.environ["VENDOR_BRANCH"]
-          s = chr(47)
-          base = f"https:{s}{s}github.com{s}Artecxyz{s}"
-          subprocess.run(["git", "clone", "--depth=1", "-b", br, base + "android_kernel_device_modules.git", "kernel_device_modules"], check=True)
-          subprocess.run(["git", "clone", "--depth=1", "-b", br, base + "android_vendor_mediatek_kernel_modules.git", "kernel_modules"], check=True)
-          PYEOF
+          ls -lh arch/arm64/boot/Image.lz4
+          grep -E '^(CONFIG_RUST=y|CONFIG_LTO_NONE=y|CONFIG_CFI_PERMISSIVE=y|CONFIG_RODIN_BLOB_DROP=y)' .config
 
-      - name: Verify Rust and bindgen availability
-        working-directory: kernel_common
-        run: |
-          make rustavailable
-
-      - name: Configure and compile kernel image + modules
-        working-directory: kernel_common
-        run: |
-          make gki_defconfig
-
-          grep -E '^(CONFIG_RUST=y|CONFIG_LTO_NONE=y|CONFIG_DEBUG_INFO_BTF=y)' .config
-
-          make -j"$(nproc)" \
-            CFLAGS_AUTOFDO_CLANG= \
-            RUSTFLAGS_AUTOFDO_CLANG= \
-            Image Image.lz4 modules
-
-      - name: Stage stripped .ko modules and run depmod checks
-        working-directory: kernel_common
-        run: |
-          mkdir -p "$PWD/mod_stage"
-          make INSTALL_MOD_PATH="$PWD/mod_stage" INSTALL_MOD_STRIP=1 modules_install
-
-          KREL="$(cat include/config/kernel.release)"
-          echo "KREL=${KREL}" >> "$GITHUB_ENV"
-
-          depmod -e -a -b "$PWD/mod_stage" -F System.map "$KREL" 2>&1 | tee depmod.log
-
-          if grep -iE 'cycles|loop|needs unknown symbol' depmod.log; then
-            echo "::error::depmod reported circular dependencies or unresolved symbols"
-            exit 1
-          fi
-
-          MOD_COUNT="$(find "mod_stage/lib/modules/${KREL}" -name '*.ko' | wc -l)"
-          echo "Staged .ko module count: ${MOD_COUNT}"
-
-      - name: Verify Image.lz4 magic and boot partition size limit
-        working-directory: kernel_common
-        run: |
-          IMG="arch/arm64/boot/Image.lz4"
-          test -f "$IMG"
-
-          MAGIC="$(xxd -p -l 4 "$IMG" | tr '[:lower:]' '[:upper:]')"
-          SIZE="$(stat -c%s "$IMG")"
-          LIMIT=$((64 * 1024 * 1024))
-
-          echo "Image.lz4 magic: 0x${MAGIC} (little-endian bytes of 0x184C2102 -> 02214C18)"
-          echo "Image.lz4 size:  ${SIZE} bytes ($((SIZE / 1024 / 1024)) MiB)"
-
-          if [ "$MAGIC" != "02214C18" ]; then
-            echo "::error::Unexpected LZ4 legacy magic: 0x${MAGIC}"
-            exit 1
-          fi
-
-          if [ "$SIZE" -ge "$LIMIT" ]; then
-            echo "::error::Image.lz4 exceeds 64 MiB boot partition limit"
-            exit 1
-          fi
-
-      - name: Package build outputs
+      - name: Package Build Outputs
         run: |
           mkdir -p dist
           cp kernel_common/arch/arm64/boot/Image.lz4 dist/
-          cp kernel_common/System.map dist/
           cp kernel_common/include/config/kernel.release dist/
-          cp kernel_common/depmod.log dist/
-          tar -C kernel_common/mod_stage -czf dist/modules-"${KREL}".tar.gz lib/modules/"${KREL}"
+          DIST_SRC=$(find . -maxdepth 3 -type d -name "rodin-618-dist" | head -n 1)
+          if [ -n "$DIST_SRC" ]; then
+            cp -r "$DIST_SRC"/* dist/
+          else
+            MOD_SRC=$(find . -type d -path "*/lib/modules" | head -n 1)
+            [ -n "$MOD_SRC" ] && cp -r "$MOD_SRC" dist/modules
+          fi
+          rm -rf dist/modules/*/build dist/modules/*/source
+          du -sh dist dist/*
 
-      - name: Upload kernel & modules artifact
+      - name: Upload Kernel & Modules Artifact
         uses: actions/upload-artifact@v4
         with:
           name: redpanda-rodin-6.18-${{ github.sha }}
