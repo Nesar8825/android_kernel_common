@@ -1,4 +1,4 @@
-name: Build RedPanda 6.18 Kernel (HyperOS 4 rodin)
+name: Build RedPanda 6.18 Kernel (AnyKernel3)
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential flex bison bc kmod \
             libelf-dev libdw-dev libssl-dev zlib1g-dev pkg-config \
-            dwarves cpio lz4 zip unzip git curl python3
+            dwarves cpio lz4 zip unzip git curl python3 erofs-utils
 
       - name: Checkout Kernel Common
         uses: actions/checkout@v4
@@ -26,50 +26,7 @@ jobs:
           ref: bsp-rodin-c-oss
           path: kernel_common
 
-      - name: Enable HyperOS 4 Stock Modules & FinaSU LKM Support
-        working-directory: kernel_common
-        run: |
-          ./scripts/config --file arch/arm64/configs/gki_defconfig \
-            -e CONFIG_KPROBES \
-            -e CONFIG_HAVE_KPROBES \
-            -e CONFIG_KPROBE_EVENTS \
-            -e CONFIG_MODULES \
-            -e CONFIG_MODULE_UNLOAD \
-            -e CONFIG_OVERLAY_FS \
-            -e CONFIG_RUST \
-            -e CONFIG_ASHMEM \
-            -e CONFIG_LTO_NONE \
-            -m CONFIG_XIAOMI_METIS \
-            -m CONFIG_XIAOMI_MI_SCHEDULE \
-            -m CONFIG_XIAOMI_MIGT \
-            -m CONFIG_XIAOMI_MILLET_CORE \
-            -m CONFIG_XIAOMI_MILLET_HS \
-            -m CONFIG_XIAOMI_MILLET_SIG \
-            -m CONFIG_XIAOMI_MILLET_PKG \
-            -m CONFIG_XIAOMI_BINDER_GKI \
-            -m CONFIG_XIAOMI_MILLET_BINDER \
-            -m CONFIG_XIAOMI_MILLET_OEM_CGROUP \
-            -m CONFIG_BINDER_PRIO \
-            -m CONFIG_MI_MEM_ENGINE \
-            -m CONFIG_MI_MEMPOOL \
-            -m CONFIG_MI_LOG \
-            -m CONFIG_MI_EXCEPTION_LOG \
-            -m CONFIG_MIEV \
-            -m CONFIG_MINET \
-            -m CONFIG_XIAOMI_PERF_ACTUATOR \
-            -m CONFIG_SCENE_SWAPPINESS \
-            -m CONFIG_XIAOMI_SIMTRAY \
-            -m CONFIG_XIAOMI_XR_QI \
-            -m CONFIG_MI_UNION_POWER \
-            -m CONFIG_MI_POWER_SAVE \
-            -m CONFIG_MI_THERMAL_INTERFACE \
-            -e CONFIG_MI_THERMAL_MULTI_CHARGE \
-            -e CONFIG_MI_THERMAL_ATC_ENABLE \
-            -m CONFIG_XIAOMI_MI_MEMORY \
-            -m CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE_RODIN \
-            -m CONFIG_FINGERPRINT_XIAOMI_FP
-
-      - name: Run build.sh (Toolchains, Vendor Sources & Compile)
+      - name: Run Official build.sh (Unmodified gki_defconfig)
         working-directory: kernel_common
         env:
           work: /home/runner/work/android_kernel_common/android_kernel_common/work
@@ -78,38 +35,71 @@ jobs:
           chmod +x build.sh
           ./build.sh
 
-      - name: Build 6.18 DTBs & DTBO Image
+      - name: Verify Official Outputs
         working-directory: kernel_common
         run: |
-          make -j$(nproc) dtbs || true
-          find arch/arm64/boot/dts -name "*.dtb" -o -name "*.dtbo" -o -name "dtbo.img"
-
-      - name: Verify HyperOS 4 Modules & Critical Configs
-        working-directory: kernel_common
-        run: |
+          ls -lh arch/arm64/boot/Image.lz4
           grep -E "^CONFIG_RUST=y" .config
           grep -E "^CONFIG_ASHMEM=y" .config
-          grep -E "^CONFIG_KPROBES=y" .config
-          grep -E "MILLET|METIS|MIGT|BINDER_PRIO|MI_THERMAL|MI_MEM" .config || true
-          find .. -name "millet*.ko" -o -name "metis*.ko" -o -name "migt*.ko" -o -name "binder_prio*.ko"
+          grep -E "^CONFIG_CFI_PERMISSIVE=y" .config
+          grep -E "^CONFIG_RODIN_BLOB_DROP=y" .config
 
-      - name: Package Output Artifacts (~85 MB)
+      - name: Package AnyKernel3 Flashable Zip & Dist Archive
         run: |
-          mkdir -p release_out/modules release_out/dtb
-          cp kernel_common/arch/arm64/boot/Image.lz4 release_out/
-          cp kernel_common/.config release_out/defconfig_used
-          find kernel_common/arch/arm64/boot/dts -name "mt6899.dtb" -exec cp {} release_out/dtb/ \; || true
-          find kernel_common/arch/arm64/boot/dts -name "dtbo.img" -exec cp {} release_out/ \; || true
-          MOD_SRC=$(find . -type d -path "*/lib/modules" | head -n 1)
-          if [ -n "$MOD_SRC" ]; then
+          mkdir -p release_out
+          # Copy official dist output (Image.lz4 + stripped .ko modules + depmod files)
+          DIST_SRC=$(find . -maxdepth 3 -type d -name "rodin-618-dist" | head -n 1)
+          if [ -n "$DIST_SRC" ]; then
+            cp -r "$DIST_SRC"/* release_out/
+          else
+            cp kernel_common/arch/arm64/boot/Image.lz4 release_out/
+            mkdir -p release_out/modules
+            MOD_SRC=$(find . -type d -path "*/lib/modules" | head -n 1)
             cp -r "$MOD_SRC"/* release_out/modules/
           fi
           rm -rf release_out/modules/*/build release_out/modules/*/source
+
+          # Build AnyKernel3 flashable zip for OrangeFox Recovery
+          git clone --depth 1 https://github.com ak3_build
+          rm -rf ak3_build/.git ak3_build/README.md ak3_build/ramdisk ak3_build/patch
+          cp release_out/Image.lz4 ak3_build/
+          mkdir -p ak3_build/modules/vendor_dlkm/lib/modules ak3_build/modules/vendor_boot/lib/modules
+          find release_out -name "*.ko" -exec cp {} ak3_build/modules/vendor_dlkm/lib/modules/ \;
+
+          cat << 'AKSH' > ak3_build/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          properties() { '
+          kernel.string=RedPanda 6.18 LTS Kernel for Xiaomi rodin (HyperOS / AOSP)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=rodin
+          supported.versions=15 - 17
+          supported.patchlevels=
+          '; }
+
+          BLOCK=auto;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          # Flash Image.lz4 to boot
+          dump_boot;
+          write_boot;
+          AKSH
+
+          cd ak3_build
+          zip -r9 ../release_out/RedPanda-6.18-rodin-AK3.zip .
+          cd ..
           du -sh release_out release_out/*
 
-      - name: Upload Build Artifact
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: RedPanda-6.18-rodin-HyperOS4-FullStockModules
+          name: RedPanda-6.18-rodin-Official-AK3
           path: release_out/
           retention-days: 7
