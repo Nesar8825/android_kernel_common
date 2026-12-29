@@ -1,120 +1,67 @@
-name: Build RedPanda 6.18 Kernel (rodin)
+name: Build RedPanda 6.18 Kernel (Official build.sh)
 
 on:
   workflow_dispatch:
-    inputs:
-      kernel_branch:
-        description: 'Kernel Common Branch'
-        required: true
-        default: 'bsp-rodin-c-oss'
-      modules_repo:
-        description: 'Device Modules Repo (owner/repo)'
-        required: true
-        default: 'Artecxyz/android_kernel_device_modules'
-      modules_branch:
-        description: 'Device Modules Branch'
-        required: true
-        default: 'bsp-rodin-c-oss'
-      enable_ksu:
-        description: 'Include KernelSU / SukiSU'
-        type: boolean
-        default: true
-
-env:
-  ARCH: arm64
-  SUBARCH: arm64
-  LLVM: 1
-  LLVM_IAS: 1
-  KBUILD_BUILD_USER: RedPanda
-  KBUILD_BUILD_HOST: GithubActions
 
 jobs:
   build:
     runs-on: ubuntu-24.04
+
     steps:
-      - name: Free Disk Space
+      - name: Maximize Build Space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h
 
-      - name: Install Build Dependencies
+      - name: Install Host Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            bc bison build-essential ccache curl flex git libssl-dev \
-            libelf-dev dwarves python3 python-is-python3 zstd lz4 \
-            unzip zip wget cpio rsync kmod
+          sudo apt-get install -y build-essential flex bison bc kmod \
+            libelf-dev libdw-dev libssl-dev zlib1g-dev pkg-config \
+            dwarves cpio lz4 zip unzip git curl python3 erofs-utils
 
       - name: Checkout Kernel Common
         uses: actions/checkout@v4
         with:
+          ref: bsp-rodin-c-oss
           path: kernel_common
-          fetch-depth: 1
 
-      - name: Clone Toolchain (AOSP Clang)
+      - name: Run Official build.sh (Unmodified gki_defconfig)
+        working-directory: kernel_common
+        env:
+          work: /home/runner/work/android_kernel_common/android_kernel_common/work
         run: |
-          mkdir -p toolchain/clang
-          wget -q https://googlesource.com -O clang.tar.gz
-          tar -xzf clang.tar.gz -C toolchain/clang
-          rm clang.tar.gz
+          mkdir -p "$work"
+          chmod +x build.sh
+          ./build.sh
 
-      - name: Clone Device Modules (Fixed URL)
-        run: |
-          echo "==> Cloning device modules (${{ inputs.modules_branch }}) -> kernel_device_modules"
-          git clone --depth=1 -b "${{ inputs.modules_branch }}" \
-            "https://github.com{{ inputs.modules_repo }}.git" \
-            kernel_device_modules
-
-      - name: Setup KernelSU (Optional)
-        if: ${{ inputs.enable_ksu }}
+      - name: Verify Official Outputs
         working-directory: kernel_common
         run: |
-          curl -LSs "https://githubusercontent.com" | bash -s main
+          ls -lh arch/arm64/boot/Image.lz4
+          grep -E "^CONFIG_RUST=y" .config
+          grep -E "^CONFIG_ASHMEM=y" .config
+          grep -E "^CONFIG_CFI_PERMISSIVE=y" .config
+          grep -E "^CONFIG_RODIN_BLOB_DROP=y" .config
 
-      - name: Configure Kernel
-        working-directory: kernel_common
+      - name: Package Official Dist Output
         run: |
-          export PATH="$GITHUB_WORKSPACE/toolchain/clang/bin:$PATH"
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            gki_defconfig \
-            vendor/mediatek/rodin.config 2>/dev/null || make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 rodin_defconfig
-          ./scripts/config --file out/.config \
-            --set-str LOCALVERSION "-RedPanda-4k" \
-            -d LOCALVERSION_AUTO \
-            -e MODVERSIONS \
-            -e MODULE_UNLOAD
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
-
-      - name: Build Kernel Image & In-Tree Modules
-        working-directory: kernel_common
-        run: |
-          export PATH="$GITHUB_WORKSPACE/toolchain/clang/bin:$PATH"
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 Image.lz4 modules
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 INSTALL_MOD_PATH=../dist/modules INSTALL_MOD_STRIP=1 modules_install
-
-      - name: Build External MediaTek Device Modules
-        working-directory: kernel_device_modules
-        run: |
-          export PATH="$GITHUB_WORKSPACE/toolchain/clang/bin:$PATH"
-          export KERNEL_SRC="$GITHUB_WORKSPACE/kernel_common"
-          export OUT_DIR="$GITHUB_WORKSPACE/kernel_common/out"
-          make -j$(nproc) -C "$OUT_DIR" M="$PWD" ARCH=arm64 LLVM=1 LLVM_IAS=1 modules || true
-          make -j$(nproc) -C "$OUT_DIR" M="$PWD" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            INSTALL_MOD_PATH="$GITHUB_WORKSPACE/dist/device_modules" INSTALL_MOD_STRIP=1 modules_install || true
-
-      - name: Verify Official Outputs & Package Dist
-        run: |
-          mkdir -p dist/release
-          cp kernel_common/out/arch/arm64/boot/Image.lz4 dist/release/
-          find dist/modules dist/device_modules -name "*.ko" -exec cp {} dist/release/ \;
-          ls -lh dist/release/
-          cd dist/release && zip -r9 ../RedPanda-6.18-rodin-full-dist.zip .
+          mkdir -p release_out
+          DIST_SRC=$(find . -maxdepth 3 -type d -name "rodin-618-dist" | head -n 1)
+          if [ -n "$DIST_SRC" ]; then
+            cp -r "$DIST_SRC"/* release_out/
+          else
+            cp kernel_common/arch/arm64/boot/Image.lz4 release_out/
+            mkdir -p release_out/modules
+            MOD_SRC=$(find . -type d -path "*/lib/modules" | head -n 1)
+            cp -r "$MOD_SRC"/* release_out/modules/
+          fi
+          rm -rf release_out/modules/*/build release_out/modules/*/source
+          du -sh release_out release_out/*
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: RedPanda-6.18-rodin-dist
-          path: |
-            dist/RedPanda-6.18-rodin-full-dist.zip
-            dist/release/Image.lz4
+          name: RedPanda-6.18-rodin-Official-Dist
+          path: release_out/
           retention-days: 7
